@@ -142,6 +142,13 @@ public class HtmlAttributesGenerator {
                 .addStatement("return new $T(name, value, scope)", ScopedEnumAttribute.class)
                 .build());
         
+        var deprecatedBuilder = TypeSpec.classBuilder("A")
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addJavadoc("Obsolete HTML presentational attributes (replaced by CSS), for legacy markup such as HTML email.\n"
+                + "They are kept out of {@link luvml.A} because their names clash with luvs CSS properties\n"
+                + "({@code color(..)}, {@code border(..)}) in any file that imports both.\n")
+            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
+
         // Track generated method signatures to prevent duplicates
         var generatedMethods = new java.util.HashSet<String>();
         
@@ -156,6 +163,25 @@ public class HtmlAttributesGenerator {
 
             // Skip data-* template and event handlers for now (they need special handling)
             if (attrName.contains("*") || attrName.startsWith("on")) {
+                continue;
+            }
+
+            // Obsolete presentational attributes (color, border, bgcolor, ...) do not go in A: their names clash
+            // with luvs CSS properties (color(..), border(..)) in any file that imports both. They go in
+            // luvml.legacy.A, which has to be imported on purpose. A name that also has a current meaning
+            // (size on form controls) stays in A under that meaning only.
+            if (attribute.categories().contains(luvml.AttributeCategory.DEPRECATED)) {
+                boolean alsoCurrent = HtmlAttributeData.ALL_ATTRIBUTES_LIST.stream()
+                    .anyMatch(o -> o.attribute().equals(attrName) && !o.categories().contains(luvml.AttributeCategory.DEPRECATED));
+                if (!alsoCurrent) {
+                    deprecatedBuilder.addMethod(MethodSpec.methodBuilder(toValidJavaMethodName(attrName))
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .addJavadoc(attribute.description() + ".\n")
+                        .returns(HtmlAttribute.class)
+                        .addParameter(String.class, "value")
+                        .addStatement("return new $T($S, value)", HtmlAttribute.class, attrName)
+                        .build());
+                }
                 continue;
             }
 
@@ -251,6 +277,10 @@ public class HtmlAttributesGenerator {
             .addStaticImport(AttributeCategory.class, "*")
             .addStaticImport(AttributeType.class, "*") 
             .addStaticImport(AttributeScope.class, "*")
+            .build()
+            .writeTo(targetDir.getParent());
+
+        JavaFile.builder("luvml.legacy", deprecatedBuilder.build())
             .build()
             .writeTo(targetDir.getParent());
     }
