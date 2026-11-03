@@ -338,6 +338,19 @@ public class HtmlAttributesGenerator {
         return enumValues.iterator().next();
     }
     
+    private void addFragmentPassedAsTextCatch(TypeSpec.Builder classBuilder, String name, String delegateInC) {
+        classBuilder.addMethod(MethodSpec.methodBuilder(name)
+            .addAnnotation(AnnotationSpec.builder(Deprecated.class).addMember("forRemoval", "true").build())
+            .addJavadoc("Not text: a fragment cannot be a class name or a style. Exists so this mistake fails to compile.\n")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ClassName.get("luvml", "FragmentPassedAsText"))
+            .addParameter(ParameterizedTypeName.get(ClassName.get("luvx", "Frag_I"), WildcardTypeName.subtypeOf(Object.class)), "fragment")
+            .addParameter(ArrayTypeName.of(CharSequence.class), "more")
+            .varargs()
+            .addStatement("return $T.$L(fragment, more)", ClassName.get("luvml", "C"), delegateInC)
+            .build());
+    }
+
     /**
      * Add special convenience methods for common attribute patterns.
      */
@@ -375,6 +388,13 @@ public class HtmlAttributesGenerator {
             .varargs()
             .addStatement("return $T.styleAttr(cssDeclarations)", ClassName.get("luvml", "C"))
             .build());
+
+        // Compile-time catch: a fragment as the first argument binds to these (more specific than CharSequence...),
+        // and the result type is not a fragment, so the enclosing call fails to compile.
+        addFragmentPassedAsTextCatch(classBuilder, "class_", "class_");
+        addFragmentPassedAsTextCatch(classBuilder, "classAttr", "classAttr");
+        addFragmentPassedAsTextCatch(classBuilder, "style", "styleAttr");
+        addFragmentPassedAsTextCatch(classBuilder, "styleAttr", "styleAttr");
 
         // data method for data-* attributes
         classBuilder.addMethod(MethodSpec.methodBuilder("data")
