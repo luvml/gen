@@ -43,6 +43,14 @@ import static luvml.ElementType.*;
  * and clean enum reference style demonstrated in the generated E.java
  */
 public class HtmlElementsGenerator {
+
+    /**
+     * Elements that get NO CharSequence... text overload, so a String call can never reach them by accident:
+     * data: A.data(name, value) is the data-* attribute, the far more common use.
+     * var: luvs V.var(name) is the CSS var() function; p(var("x")) would otherwise print var(--x) as text.
+     * Their content is still given as fragments: data(value("8"), text("Eight")).
+     */
+    static final Set<String> NO_TEXT_OVERLOAD = Set.of("data", "var");
     
     public void generateTo(Path targetDir) throws IOException {
         generateHtmlElements(targetDir);
@@ -71,7 +79,9 @@ public class HtmlElementsGenerator {
             .addStatement("return blockContainer($S, fragments)", elementName)
             .build());
 
-        // String overload
+        // Text overload (CharSequence..., mixes strings and fragments). Skipped for elements whose name also
+        // belongs to a String-taking attribute or luvs function, so those calls bind to exactly one method.
+        if (!NO_TEXT_OVERLOAD.contains(elementName)) {
         classBuilder.addMethod(MethodSpec.methodBuilder(elementName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(BlockContainerElement.class)
@@ -79,6 +89,7 @@ public class HtmlElementsGenerator {
             .varargs()
             .addStatement("return blockContainer($S, textContent)", elementName)
             .build());
+        }
 
         // No parameters
         classBuilder.addMethod(MethodSpec.methodBuilder(elementName)
@@ -106,7 +117,9 @@ public class HtmlElementsGenerator {
             .addStatement("return inlineContainer($S, fragments)", elementName)
             .build());
 
-        // String overload
+        // Text overload (CharSequence..., mixes strings and fragments). Skipped for elements whose name also
+        // belongs to a String-taking attribute or luvs function, so those calls bind to exactly one method.
+        if (!NO_TEXT_OVERLOAD.contains(elementName)) {
         classBuilder.addMethod(MethodSpec.methodBuilder(elementName)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(InlineContainerElement.class)
@@ -114,6 +127,7 @@ public class HtmlElementsGenerator {
             .varargs()
             .addStatement("return inlineContainer($S, textContent)", elementName)
             .build());
+        }
 
         // No parameters
         classBuilder.addMethod(MethodSpec.methodBuilder(elementName)
@@ -370,19 +384,19 @@ public class HtmlElementsGenerator {
                 .addStatement("return new $T(tagName)", InlineVoidElement.class)
                 .build())
 
-            // Text helper methods - delegate to T.java
+            // Text nodes: text() and t() live only here in E (always imported), not in T, so E.* and T.* never clash
             .addMethod(MethodSpec.methodBuilder("text")
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .returns(InlineText.class)
                 .addParameter(String.class, "content")
-                .addStatement("return $T.text(content)", T.class)
+                .addStatement("return new $T(content)", InlineText.class)
                 .build())
 
             .addMethod(MethodSpec.methodBuilder("t")
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                 .returns(InlineText.class)
                 .addParameter(String.class, "content")
-                .addStatement("return $T.t(content)", T.class)
+                .addStatement("return new $T(content)", InlineText.class)
                 .build())
 
 

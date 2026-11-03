@@ -372,15 +372,7 @@ public class HtmlAttributesGenerator {
             .addStatement("return $T.classAttr(classNames)", ClassName.get("luvml", "C"))
             .build());
 
-        // Delegation to C.java for style attribute (CharSequence support for CSS DSL)
-        classBuilder.addMethod(MethodSpec.methodBuilder("style")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(HtmlAttribute.class)
-            .addParameter(ArrayTypeName.of(CharSequence.class), "cssDeclarations")
-            .varargs()
-            .addStatement("return $T.styleAttr(cssDeclarations)", ClassName.get("luvml", "C"))
-            .build());
-
+        // style attribute: only styleAttr. "style" is the <style> element (attributes named like elements get Attr).
         classBuilder.addMethod(MethodSpec.methodBuilder("styleAttr")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(HtmlAttribute.class)
@@ -393,7 +385,6 @@ public class HtmlAttributesGenerator {
         // and the result type is not a fragment, so the enclosing call fails to compile.
         addFragmentPassedAsTextCatch(classBuilder, "class_", "class_");
         addFragmentPassedAsTextCatch(classBuilder, "classAttr", "classAttr");
-        addFragmentPassedAsTextCatch(classBuilder, "style", "styleAttr");
         addFragmentPassedAsTextCatch(classBuilder, "styleAttr", "styleAttr");
 
         // data method for data-* attributes
@@ -431,7 +422,12 @@ public class HtmlAttributesGenerator {
     private String toMethodName(String attrName) {
         if (attrName.equals("class")) return "classAttr"; // Reserved keyword
         if (attrName.equals("for")) return "forAttr"; // Reserved keyword
-        
+
+        // An attribute named like an element gets the Attr suffix (span -> spanAttr, title -> titleAttr, ...).
+        // With both E.* and A.* imported, span("x") used to bind to the attribute silently (<p span="x">).
+        // The element keeps the plain name because elements are written far more often.
+        if (HtmlElementData.ALL_ELEMENTS.containsKey(attrName)) return toValidJavaMethodName(attrName) + "Attr";
+
         return toValidJavaMethodName(attrName);
     }
     
