@@ -64,7 +64,13 @@ public class HtmlAttributesGenerator {
     private static final Map<String, String[]> RESERVED_KEYWORDS = Map.of(
         "class", new String[]{"classAttr", "class_"},
         "for", new String[]{"forAttr", "for_"},
-        "name", new String[]{"name", "name_"}
+        "name", new String[]{"name", "name_"},
+        // Inside an enum that implements luvs CssClass these four are hidden by its pseudo-class methods
+        // (checked(), disabled(), required(), placeholder()), exactly as name is hidden by Enum.name(). Same escape: _.
+        "checked", new String[]{"checked", "checked_"},
+        "disabled", new String[]{"disabled", "disabled_"},
+        "required", new String[]{"required", "required_"},
+        "placeholder", new String[]{"placeholder", "placeholder_"}
     );
     
     // Track generated convenience methods for enum attributes
@@ -385,6 +391,16 @@ public class HtmlAttributesGenerator {
      * Add special convenience methods for common attribute patterns.
      */
     private void addSpecialMethods(TypeSpec.Builder classBuilder) {
+        // Any attribute by name, for the ones A has no factory for: attr("crossorigin", ""), attr("hx-get", "/x").
+        // It is the name an AI guesses first; C.strAttr is the same thing.
+        classBuilder.addMethod(MethodSpec.methodBuilder("attr")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(HtmlAttribute.class)
+            .addParameter(String.class, "name")
+            .addParameter(String.class, "value")
+            .addStatement("return stringAttribute(name, value)")
+            .build());
+
         // Delegation to C.java for class attribute (CharSequence support for CSS DSL)
         classBuilder.addMethod(MethodSpec.methodBuilder("class_")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
