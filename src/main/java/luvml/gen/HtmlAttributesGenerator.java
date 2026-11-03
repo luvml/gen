@@ -429,6 +429,16 @@ public class HtmlAttributesGenerator {
 
         // Compile-time catch: a fragment as the first argument binds to these (more specific than CharSequence...),
         // and the result type is not a fragment, so the enclosing call fails to compile.
+        // data("x") alone is a data-* attribute missing its value: give it a type that fits nowhere, so it is a compile
+        // error. Two strings are the attribute; anything else is the <data> element (E.data).
+        classBuilder.addMethod(MethodSpec.methodBuilder("data")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addAnnotation(AnnotationSpec.builder(Deprecated.class).addMember("forRemoval", "true").build())
+            .addJavadoc("A data-* attribute needs a value: data(name, value). The data element needs value(..): data(value(\"8\"), \"Eight\").\n")
+            .returns(ClassName.get("luvml", "DataAttributeWithoutValue"))
+            .addParameter(String.class, "nameWithoutValue")
+            .addStatement("throw new IllegalArgumentException(\"data(\\\"\" + nameWithoutValue + \"\\\") needs a value: data(name, value)\")")
+            .build());
         addFragmentPassedAsTextCatch(classBuilder, "class_", "class_");
         addFragmentPassedAsTextCatch(classBuilder, "classAttr", "classAttr");
         addFragmentPassedAsTextCatch(classBuilder, "styleAttr", "styleAttr");

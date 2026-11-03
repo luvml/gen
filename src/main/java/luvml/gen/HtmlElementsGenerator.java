@@ -50,7 +50,7 @@ public class HtmlElementsGenerator {
      * var: luvs V.var(name) is the CSS var() function; p(var("x")) would otherwise print var(--x) as text.
      * Their content is still given as fragments: data(value("8"), text("Eight")).
      */
-    static final Set<String> NO_TEXT_OVERLOAD = Set.of("data", "var");
+    static final Set<String> NO_TEXT_OVERLOAD = Set.of("var");
     
     public void generateTo(Path targetDir) throws IOException {
         generateHtmlElements(targetDir);
