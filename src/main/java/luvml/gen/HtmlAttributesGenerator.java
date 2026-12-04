@@ -167,8 +167,32 @@ public class HtmlAttributesGenerator {
             var type = attribute.type();
             var scope = attribute.scope().toString();  // Clean enum name due to static import
 
-            // Skip data-* template and event handlers for now (they need special handling)
-            if (attrName.contains("*") || attrName.startsWith("on")) {
+            // Skip the data-* template (data(name, value) is a special method)
+            if (attrName.contains("*")) {
+                continue;
+            }
+
+            // Event attributes become listeners, not text: onclick(() -> count++), oninput(e -> text = e.value()).
+            // JavaScript text in an attribute stays possible as attr("onclick", "..."). Markup renderers never see a
+            // listener (see luvx.Behavior_I); luvtea attaches it in the browser.
+            if (attrName.startsWith("on")) {
+                if (attribute.categories().contains(AttributeCategory.EVENT) && generatedMethods.add(attrName + "(Runnable)")) {
+                    var event = attrName.substring(2);
+                    classBuilder.addMethod(MethodSpec.methodBuilder(attrName)
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .addJavadoc("Runs {@code handler} on each $L event (in the browser, through luvtea).\n", event)
+                        .returns(ClassName.get("luvml", "Listener"))
+                        .addParameter(Runnable.class, "handler")
+                        .addStatement("return $T.of($S, handler)", ClassName.get("luvml", "Listener"), event)
+                        .build());
+                    classBuilder.addMethod(MethodSpec.methodBuilder(attrName)
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .addJavadoc("Runs {@code handler} on each $L event, with the event: {@code e.value()}, {@code e.key()} ...\n", event)
+                        .returns(ClassName.get("luvml", "Listener"))
+                        .addParameter(ParameterizedTypeName.get(ClassName.get(java.util.function.Consumer.class), ClassName.get("luvml", "DomEvent")), "handler")
+                        .addStatement("return $T.of($S, handler)", ClassName.get("luvml", "Listener"), event)
+                        .build());
+                }
                 continue;
             }
 
@@ -259,7 +283,18 @@ public class HtmlAttributesGenerator {
                                 .build());
                         }
                     }
-                        
+
+                    // "true"/"false" attributes (spellcheck, draggable, aria-hidden) look boolean but are not: false must be
+                    // written out, since an absent one means the browser's default. spellcheck(false) gives spellcheck="false".
+                    if (isTrueFalse(attribute.enumValues()) && generatedMethods.add(methodName + "(boolean)")) {
+                        classBuilder.addMethod(MethodSpec.methodBuilder(methodName)
+                            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                            .returns(EnumAttribute.class)
+                            .addParameter(boolean.class, "value")
+                            .addStatement("return enumAttribute($S, String.valueOf(value))", attrName)
+                            .build());
+                    }
+
                 } else {
                     // String or other types - generate ONLY ONCE per method name
                     var signature = methodName + "(String)";
@@ -297,8 +332,8 @@ public class HtmlAttributesGenerator {
      */
     private void generateEnumFactoryMethods(TypeSpec.Builder classBuilder, String attrName,
                                           Set<String> enumValues, AttributeScope attributeScope) {
-        // Generate specific factory methods for each enum value
-        for (var enumValue : enumValues) {
+        // Generate specific factory methods for each enum value (sorted: Set.of order changes from run to run)
+        for (var enumValue : new java.util.TreeSet<>(enumValues)) {
             var methodName = toValidJavaMethodName(attrName + "_" + enumValue);
             classBuilder.addMethod(MethodSpec.methodBuilder(methodName)
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
@@ -329,7 +364,14 @@ public class HtmlAttributesGenerator {
     /**
      * Get sensible default value for enum attributes.
      */
+    private static boolean isTrueFalse(Set<String> enumValues) {
+        return enumValues.size() == 2 && enumValues.contains("true") && enumValues.contains("false");
+    }
+
     private String getDefaultEnumValue(String attrName, Set<String> enumValues) {
+        // spellcheck(), draggable(), ariaHidden() read as "turn it on", as they did when they were (wrongly) boolean
+        if (isTrueFalse(enumValues)) return "true";
+
         // For tri-state ARIA attributes (true/false/undefined), default to "false" (safest)
         if (enumValues.contains("true") && enumValues.contains("false") && enumValues.contains("undefined")) {
             return "false";
@@ -370,9 +412,26 @@ public class HtmlAttributesGenerator {
             return "get";
         }
         
-        // Default to first value in set (deterministic fallback)
-        return enumValues.iterator().next();
+        // The values below used to be "the first value in the set". The sets are Set.of(...), whose iteration order
+        // changes from one JVM run to the next, so each regeneration could change what these methods return.
+        // Pinned to what luvml 2.5 shipped, so that no release changes them by accident.
+        var pinned = PINNED_DEFAULTS.get(attrName);
+        if (pinned != null && enumValues.contains(pinned)) return pinned;
+
+        // A new attribute: the alphabetically first value, the same on every run.
+        return new java.util.TreeSet<>(enumValues).first();
     }
+
+    private static final Map<String, String> PINNED_DEFAULTS = Map.of(
+        "enctype", "multipart/form-data",
+        "formenctype", "multipart/form-data",
+        "formmethod", "post",
+        "kind", "chapters",
+        "referrerpolicy", "strict-origin-when-cross-origin",
+        "rel", "canonical",
+        "scope", "row",
+        "shape", "default",
+        "wrap", "hard");
     
     private void addFragmentPassedAsTextCatch(TypeSpec.Builder classBuilder, String name, String delegateInC) {
         classBuilder.addMethod(MethodSpec.methodBuilder(name)
@@ -400,6 +459,45 @@ public class HtmlAttributesGenerator {
             .addParameter(String.class, "value")
             .addStatement("return stringAttribute(name, value)")
             .build());
+
+        // Behaviors (luvx.Behavior_I): attributes with no markup, alive only in the browser through luvtea.
+        var listener = ClassName.get("luvml", "Listener");
+        var domEvent = ClassName.get("luvml", "DomEvent");
+        classBuilder.addMethod(MethodSpec.methodBuilder("on")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc("A listener for any event by name, for one without its own function: {@code on(\"fullscreenchange\", () -> ...)}.\n")
+            .returns(listener)
+            .addParameter(String.class, "event")
+            .addParameter(Runnable.class, "handler")
+            .addStatement("return $T.of(event, handler)", listener)
+            .build());
+        classBuilder.addMethod(MethodSpec.methodBuilder("on")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc("A listener for any event by name, with the event.\n")
+            .returns(listener)
+            .addParameter(String.class, "event")
+            .addParameter(ParameterizedTypeName.get(ClassName.get(java.util.function.Consumer.class), domEvent), "handler")
+            .addStatement("return $T.of(event, handler)", listener)
+            .build());
+        classBuilder.addMethod(MethodSpec.methodBuilder("ref")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc("Fills {@code ref} with this element after every render: {@code textarea(ref(keys))}, then {@code keys.get()}.\n")
+            .returns(ClassName.get("luvml", "RefAttr"))
+            .addParameter(ParameterizedTypeName.get(ClassName.get("luvml", "Ref"), WildcardTypeName.subtypeOf(Object.class)), "ref")
+            .addStatement("return new $T(ref)", ClassName.get("luvml", "RefAttr"))
+            .build());
+        // domProp, not prop: luvs.P.prop(name, value) is the CSS escape hatch, and files import luvml.A.* with luvs.P.*,
+        // where a prop(String, String) here would win over it silently (String is more specific than CharSequence).
+        for (var type : new TypeName[]{ClassName.get(String.class), TypeName.BOOLEAN, TypeName.DOUBLE}) {
+            classBuilder.addMethod(MethodSpec.methodBuilder("domProp")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .addJavadoc("Sets a DOM property that has no attribute on the live element: {@code domProp(\"indeterminate\", true)}.\n")
+                .returns(ClassName.get("luvml", "Prop"))
+                .addParameter(String.class, "property")
+                .addParameter(type, "value")
+                .addStatement("return new $T(property, value)", ClassName.get("luvml", "Prop"))
+                .build());
+        }
 
         // Delegation to C.java for class attribute (CharSequence support for CSS DSL)
         classBuilder.addMethod(MethodSpec.methodBuilder("class_")
