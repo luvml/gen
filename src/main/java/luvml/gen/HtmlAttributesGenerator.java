@@ -460,6 +460,15 @@ public class HtmlAttributesGenerator {
             .addStatement("return stringAttribute(name, value)")
             .build());
 
+        // The type attribute with any value; the generated typeX() helpers cover only the input types.
+        classBuilder.addMethod(MethodSpec.methodBuilder("type")
+            .addJavadoc("The type attribute with any value: {@code script(type(\"module\"))}, {@code script(type(\"application/json\"), json)}.\n")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(HtmlAttribute.class)
+            .addParameter(String.class, "value")
+            .addStatement("return stringAttribute(\"type\", value)")
+            .build());
+
         // Behaviors (luvx.Behavior_I): attributes with no markup, alive only in the browser through luvtea.
         var listener = ClassName.get("luvml", "Listener");
         var domEvent = ClassName.get("luvml", "DomEvent");
