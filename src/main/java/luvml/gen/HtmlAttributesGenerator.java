@@ -70,7 +70,8 @@ public class HtmlAttributesGenerator {
         "checked", new String[]{"checked", "checked_"},
         "disabled", new String[]{"disabled", "disabled_"},
         "required", new String[]{"required", "required_"},
-        "placeholder", new String[]{"placeholder", "placeholder_"}
+        "placeholder", new String[]{"placeholder", "placeholder_"},
+        "switch", new String[]{"switchAttr", "switch_"}
     );
     
     // Track generated convenience methods for enum attributes
@@ -286,7 +287,8 @@ public class HtmlAttributesGenerator {
 
                     // "true"/"false" attributes (spellcheck, draggable, aria-hidden) look boolean but are not: false must be
                     // written out, since an absent one means the browser's default. spellcheck(false) gives spellcheck="false".
-                    if (isTrueFalse(attribute.enumValues()) && generatedMethods.add(methodName + "(boolean)")) {
+                    // Also when true and false are two of several values: ariaExpanded(true), ariaCurrent(false), contenteditable(true).
+                    if (hasTrueAndFalse(attribute.enumValues()) && generatedMethods.add(methodName + "(boolean)")) {
                         classBuilder.addMethod(MethodSpec.methodBuilder(methodName)
                             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                             .returns(EnumAttribute.class)
@@ -313,6 +315,7 @@ public class HtmlAttributesGenerator {
         
         // Add special methods for common patterns
         addSpecialMethods(classBuilder);
+        SnakeCaseAliases.addTo(classBuilder, name -> generatedConvenienceMethods.contains(name + "()"));
         
         JavaFile.builder("luvml", classBuilder.build())
             .addStaticImport(AttributeCategory.class, "*")
@@ -347,8 +350,8 @@ public class HtmlAttributesGenerator {
         var baseMethodName = toValidJavaMethodName(attrName);
         var conflictingAttributes = Set.of("type", "size");
 
-        if (!conflictingAttributes.contains(baseMethodName)) {
-            var defaultValue = getDefaultEnumValue(attrName, enumValues);
+        var defaultValue = getDefaultEnumValue(attrName, enumValues);
+        if (!conflictingAttributes.contains(baseMethodName) && defaultValue != null) {
             var convenienceSignature = baseMethodName + "()";
             if (!generatedConvenienceMethods.contains(convenienceSignature)) {
                 generatedConvenienceMethods.add(convenienceSignature);
@@ -365,12 +368,20 @@ public class HtmlAttributesGenerator {
      * Get sensible default value for enum attributes.
      */
     private static boolean isTrueFalse(Set<String> enumValues) {
-        return enumValues.size() == 2 && enumValues.contains("true") && enumValues.contains("false");
+        return enumValues.size() == 2 && hasTrueAndFalse(enumValues);
+    }
+
+    private static boolean hasTrueAndFalse(Set<String> enumValues) {
+        return enumValues.contains("true") && enumValues.contains("false");
     }
 
     private String getDefaultEnumValue(String attrName, Set<String> enumValues) {
         // spellcheck(), draggable(), ariaHidden() read as "turn it on", as they did when they were (wrongly) boolean
         if (isTrueFalse(enumValues)) return "true";
+
+        // Any other enum attribute added after 2.5 gets a no-argument form only where HTML itself gives the bare
+        // attribute a meaning (popover = popover="auto"). An arbitrary pick (ariaSort() meaning "ascending") is a trap.
+        if (!SHIPPED_WITH_NO_ARG_FORM.contains(attrName)) return BARE_ATTRIBUTE_MEANS.get(attrName);
 
         // For tri-state ARIA attributes (true/false/undefined), default to "false" (safest)
         if (enumValues.contains("true") && enumValues.contains("false") && enumValues.contains("undefined")) {
@@ -398,8 +409,9 @@ public class HtmlAttributesGenerator {
         }
         
         // For crossorigin, default to "anonymous" (most common)
-        if (attrName.equals("crossorigin") && enumValues.contains("anonymous")) {
-            return "anonymous";
+        // crossorigin() is the bare attribute, crossorigin="": the same "anonymous" state, and what a coding agent means by it
+        if (attrName.equals("crossorigin")) {
+            return "";
         }
         
         // For preload, default to "metadata" (balanced default)
@@ -421,6 +433,13 @@ public class HtmlAttributesGenerator {
         // A new attribute: the alphabetically first value, the same on every run.
         return new java.util.TreeSet<>(enumValues).first();
     }
+
+    private static final Set<String> SHIPPED_WITH_NO_ARG_FORM = Set.of("aria-expanded", "aria-hidden", "autocomplete", "contenteditable", "crossorigin",
+        "dir", "draggable", "enctype", "formenctype", "formmethod", "kind", "method", "preload", "referrerpolicy", "rel", "scope", "shape", "spellcheck",
+        "target", "translate", "wrap");
+
+    // An empty value means the same as the named state ("auto" for popover), so the no-argument form writes it empty, as a coding agent expects
+    private static final Map<String, String> BARE_ATTRIBUTE_MEANS = Map.of("popover", "");
 
     private static final Map<String, String> PINNED_DEFAULTS = Map.of(
         "enctype", "multipart/form-data",

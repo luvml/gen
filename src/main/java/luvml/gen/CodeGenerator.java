@@ -7,11 +7,11 @@ import java.nio.file.Paths;
 /**
  * Main code generator for HTML DSL.
  * Generates ContainerElement, VoidElement, HtmlElements, and HtmlAttributes 
- * into the sibling xyz-jphil-luvml project.
+ * into the sibling luvml module.
  */
 public class CodeGenerator {
     
-    private static final String TARGET_PROJECT = "../xyz-jphil-luvml";
+    private static final String TARGET_PROJECT = "../luvml";
     private static final String TARGET_JAVA_DIR = TARGET_PROJECT + "/src/main/java";
     private static final String TARGET_PACKAGE = "luvml";
     
@@ -35,16 +35,16 @@ public class CodeGenerator {
         var userDir = System.getProperty("user.dir");
         var classPath = System.getProperty("java.class.path");
         
-        // Check if we're in the generator project directory
-        if (!userDir.endsWith("xyz-jphil-luvml-gen")) {
+        // The generator writes into the sibling luvml module, so it must run from its own folder beside it
+        if (!Files.isDirectory(Paths.get(TARGET_JAVA_DIR, TARGET_PACKAGE))) {
             throw new IllegalStateException(
-                "CodeGenerator must be run from xyz-jphil-luvml-gen directory. " +
+                "CodeGenerator must be run from the generator's folder, beside the luvml module (" + TARGET_JAVA_DIR + " not found). " +
                 "Current directory: " + userDir
             );
         }
-        
+
         // Check if we're running from Maven (not JAR)
-        if (classPath.contains("xyz-jphil-luvml-gen") && classPath.contains(".jar")) {
+        if (classPath.contains("luvml-gen") && classPath.contains(".jar")) {
             throw new IllegalStateException(
                 "CodeGenerator must be run from Maven, not from JAR. " +
                 "Use: mvn exec:java -Dexec.mainClass=luvml.gen.CodeGenerator"
