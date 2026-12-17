@@ -1,7 +1,7 @@
 # HTML DSL Implementation Workflow
 
 ## Overview
-This document describes the 5-step workflow for implementing HTML elements and attributes in the LuvML DSL generator project.
+This document describes the 5-step workflow by which the HTML elements and attributes of luvml were first implemented, in 2025. It is kept as design history; how to run the generator today is in the [README](README.md). Two things have changed since: the data classes (`HtmlElementData`, `HtmlAttributeData`) live in luvml, and so do the metadata lookups, which `E` and `A` no longer carry.
 
 ## The 5-Step Workflow
 
@@ -63,14 +63,14 @@ This document describes the 5-step workflow for implementing HTML elements and a
 ## File Organization
 
 ```
-xyz-jphil-luvml-gen/
+gen/
 ├── src/main/java/luvml/gen/
 │   ├── HtmlElementData.java          # Step 3 - Element definitions
 │   ├── HtmlElementsGenerator.java    # Step 4 - Element generator
 │   ├── HtmlAttributeData.java        # Step 3 - Attribute definitions (new)
 │   └── HtmlAttributesGenerator.java  # Step 4 - Attribute generator (new)
 
-xyz-jphil-luvml/
+luvml/
 ├── src/main/java/luvml/
 │   ├── E.java                        # Generated elements DSL
 │   ├── A.java                        # Generated attributes DSL (new)
